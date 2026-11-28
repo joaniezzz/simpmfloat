@@ -127,20 +127,23 @@ class FloatingService : Service() {
         removeCurrentView()
 
         val bubble = TextView(this).apply {
-            text = "♫  MUSIC"
-            textSize = 12f
+            text = "♫"
+            textSize = 18f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            setPadding(dp(14), dp(12), dp(14), dp(12))
 
             background = GradientDrawable().apply {
-                setColor(Color.rgb(35, 35, 48))
-                cornerRadius = dp(30).toFloat()
-                setStroke(dp(1), Color.rgb(100, 95, 140))
+                setColor(Color.rgb(38, 38, 55))
+                cornerRadius = dp(20).toFloat()
+                setStroke(dp(1), Color.rgb(95, 90, 130))
             }
         }
 
-        val params = createParams()
+        val params = createParams().apply {
+            width = dp(30)
+            height = dp(66)
+            x = 0
+        }
 
         var downX = 0f
         var downY = 0f
@@ -164,13 +167,13 @@ class FloatingService : Service() {
                     val dx = event.rawX - downX
                     val dy = event.rawY - downY
 
-                    if (kotlin.math.abs(dx) > dp(5) ||
-                        kotlin.math.abs(dy) > dp(5)) {
+                    if (kotlin.math.abs(dx) > dp(4) ||
+                        kotlin.math.abs(dy) > dp(4)) {
                         dragged = true
                     }
 
                     if (dragged) {
-                        params.x = startX - dx.toInt()
+                        params.x = (startX - dx.toInt()).coerceAtLeast(0)
                         params.y = startY + dy.toInt()
 
                         runCatching {
@@ -522,11 +525,7 @@ class FloatingService : Service() {
         val bubble = bubbleView
 
         if (bubble != null) {
-            bubble.text = if (state.playing) {
-                "♫  PLAYING"
-            } else {
-                "♫  MUSIC"
-            }
+            bubble.text = "♫"
         }
 
         if (!expanded || panelView == null) return
