@@ -5,20 +5,30 @@ import android.app.*
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
-import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.BitmapDrawable
 import android.os.Build
 import android.os.IBinder
+import android.provider.Settings
 import android.view.*
 import android.widget.*
-import android.graphics.drawable.GradientDrawable
-import android.provider.Settings
 import kotlinx.coroutines.*
 
 class FloatingService : Service() {
 
     private lateinit var wm: WindowManager
-    private var panel: View? = null
-    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private var panel: LinearLayout? = null
+
+    private lateinit var songView: TextView
+    private lateinit var artistView: TextView
+    private lateinit var lyricsView: TextView
+    private lateinit var artworkView: ImageView
+
+    private val scope =
+        CoroutineScope(Dispatchers.Main + SupervisorJob())
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
 
     override fun onCreate() {
         super.onCreate()
@@ -45,9 +55,7 @@ class FloatingService : Service() {
             return START_NOT_STICKY
         }
 
-        if (panel == null) {
-            showPanel()
-        }
+        if (panel == null) showPanel()
 
         return START_STICKY
     }
@@ -66,12 +74,13 @@ class FloatingService : Service() {
                 .createNotificationChannel(channel)
         }
 
-        val notification = Notification.Builder(this, channelId)
-            .setContentTitle("SimpFloat đang hoạt động")
-            .setContentText("Floating Music Player")
-            .setSmallIcon(android.R.drawable.ic_media_play)
-            .setOngoing(true)
-            .build()
+        val notification =
+            Notification.Builder(this, channelId)
+                .setContentTitle("SimpFloat đang hoạt động")
+                .setContentText("Floating Music Player")
+                .setSmallIcon(android.R.drawable.ic_media_play)
+                .setOngoing(true)
+                .build()
 
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(
@@ -89,98 +98,118 @@ class FloatingService : Service() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(20, 16, 20, 16)
-
+            setPadding(dp(16), dp(14), dp(16), dp(14))
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 intArrayOf(
-                    Color.rgb(40, 35, 75),
-                    Color.rgb(18, 22, 42)
+                    Color.rgb(45, 40, 85),
+                    Color.rgb(15, 18, 35)
                 )
             ).apply {
-                cornerRadius = 32f
+                cornerRadius = dp(22).toFloat()
             }
         }
 
-        val title = TextView(this).apply {
-            text = "♫ SimpFloat"
-            textSize = 15f
-            setTextColor(Color.WHITE)
-            typeface = Typeface.DEFAULT_BOLD
+        val handle = TextView(this).apply {
+            text = "━━━━  SIMPFLOAT"
+            textSize = 12f
+            setTextColor(Color.LTGRAY)
+            setPadding(0, 0, 0, dp(10))
         }
 
-        val song = TextView(this).apply {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        artworkView = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setBackgroundColor(Color.DKGRAY)
+        }
+
+        content.addView(
+            artworkView,
+            LinearLayout.LayoutParams(dp(64), dp(64))
+        )
+
+        val info = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, 0, 0)
+        }
+
+        songView = TextView(this).apply {
             text = "Đang chờ SimpMusic..."
             textSize = 14f
             setTextColor(Color.WHITE)
-            setPadding(0, 12, 0, 4)
+            maxLines = 2
         }
 
-        val artist = TextView(this).apply {
-            text = "Mở SimpMusic để phát nhạc"
+        artistView = TextView(this).apply {
+            text = "Chưa có nghệ sĩ"
             textSize = 12f
             setTextColor(Color.LTGRAY)
         }
 
-        val lyrics = TextView(this).apply {
-            text = "Lyrics sẽ hiển thị tại đây"
-            textSize = 12f
-            setTextColor(Color.rgb(190, 180, 255))
-            setPadding(0, 12, 0, 8)
+        info.addView(songView)
+        info.addView(artistView)
+
+        content.addView(
+            info,
+            LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f
+            )
+        )
+
+        lyricsView = TextView(this).apply {
+            text = "Lyrics sẽ xuất hiện tại đây"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            setPadding(0, dp(14), 0, dp(8))
+            maxLines = 3
         }
 
         val close = TextView(this).apply {
-            text = "Thu gọn / Đóng"
-            textSize = 11f
+            text = "× Đóng trình phát"
+            textSize = 12f
             setTextColor(Color.LTGRAY)
-            setPadding(0, 8, 0, 0)
-            setOnClickListener {
-                stopSelf()
-            }
+            setPadding(0, dp(8), 0, 0)
+            setOnClickListener { stopSelf() }
         }
 
-        root.addView(title)
-        root.addView(song)
-        root.addView(artist)
-        root.addView(lyrics)
+        root.addView(handle)
+        root.addView(content)
+        root.addView(lyricsView)
         root.addView(close)
 
         val params = WindowManager.LayoutParams(
-            270,
+            dp(290),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
-            x = 10
+            x = dp(8)
         }
 
-        var downX = 0f
         var downY = 0f
-        var startX = 0
         var startY = 0
 
-        root.setOnTouchListener { view, event ->
-
+        handle.setOnTouchListener { _, event ->
             when (event.action) {
-
                 MotionEvent.ACTION_DOWN -> {
-                    downX = event.rawX
                     downY = event.rawY
-                    startX = params.x
                     startY = params.y
                     true
                 }
 
                 MotionEvent.ACTION_MOVE -> {
-                    params.x = startX -
-                        (event.rawX - downX).toInt()
+                    params.y =
+                        startY + (event.rawY - downY).toInt()
 
-                    params.y = startY +
-                        (event.rawY - downY).toInt()
-
-                    wm.updateViewLayout(view, params)
+                    wm.updateViewLayout(root, params)
                     true
                 }
 
@@ -193,17 +222,45 @@ class FloatingService : Service() {
     }
 
     private fun updatePanel(state: MusicState) {
-        // Metadata will be connected to the expanded UI
-        // in the next integration step.
+
+        if (panel == null) return
+
+        songView.text = state.title
+        artistView.text = state.artist
+        lyricsView.text = state.lyrics
+
+        state.artwork?.let { bitmap ->
+            artworkView.setImageBitmap(bitmap)
+
+            val color = bitmap.getPixel(
+                bitmap.width / 2,
+                bitmap.height / 2
+            )
+
+            val r = Color.red(color)
+            val g = Color.green(color)
+            val b = Color.blue(color)
+
+            val dark = Color.rgb(
+                (r * 0.35).toInt(),
+                (g * 0.35).toInt(),
+                (b * 0.35).toInt()
+            )
+
+            panel?.background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(color, dark)
+            ).apply {
+                cornerRadius = dp(22).toFloat()
+            }
+        }
     }
 
     override fun onDestroy() {
         scope.cancel()
 
         panel?.let {
-            runCatching {
-                wm.removeView(it)
-            }
+            runCatching { wm.removeView(it) }
         }
 
         panel = null
