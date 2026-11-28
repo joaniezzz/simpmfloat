@@ -4,6 +4,7 @@ package com.example.simpfloat
 import android.content.ComponentName
 import android.media.MediaMetadata
 import android.media.session.MediaController
+import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
@@ -18,10 +19,13 @@ class MusicListenerService : NotificationListenerService() {
     }
 
     private var activeController: MediaController? = null
+    private var sessionManager: MediaSessionManager? = null
+
     private val handler = Handler(Looper.getMainLooper())
 
     private val progressRunnable = object : Runnable {
         override fun run() {
+            findMusicSession()
             updateMusic()
             handler.postDelayed(this, UPDATE_INTERVAL)
         }
@@ -48,7 +52,13 @@ class MusicListenerService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+
+        sessionManager = getSystemService(
+            MEDIA_SESSION_SERVICE
+        ) as MediaSessionManager
+
         findMusicSession()
+
         handler.removeCallbacks(progressRunnable)
         handler.post(progressRunnable)
     }
@@ -60,7 +70,8 @@ class MusicListenerService : NotificationListenerService() {
                 MusicListenerService::class.java
             )
 
-            val sessions = getActiveSessions(component)
+            val sessions = sessionManager?.getActiveSessions(component)
+                ?: return
 
             val controller = sessions.firstOrNull {
                 it.packageName == TARGET_PACKAGE
@@ -69,8 +80,8 @@ class MusicListenerService : NotificationListenerService() {
             if (controller == null) {
                 activeController?.unregisterCallback(controllerCallback)
                 activeController = null
-                MusicRepository.setController(null)
 
+                MusicRepository.setController(null)
                 MusicRepository.update(MusicState())
                 return
             }
@@ -83,8 +94,6 @@ class MusicListenerService : NotificationListenerService() {
 
                 controller.registerCallback(controllerCallback)
             }
-
-            updateMusic()
 
         } catch (e: SecurityException) {
             e.printStackTrace()
