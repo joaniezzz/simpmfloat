@@ -15,9 +15,13 @@ import android.service.notification.StatusBarNotification
 
 class MusicListenerService : NotificationListenerService() {
 
-    private val targetPackage = "com.maxrave.simpmusic"
+    companion object {
+        private const val TARGET_PACKAGE = "com.maxrave.simpmusic"
+        private const val UPDATE_INTERVAL = 500L
+    }
 
     private lateinit var sessionManager: MediaSessionManager
+
     private var activeController: MediaController? = null
 
     private val handler = Handler(Looper.getMainLooper())
@@ -32,8 +36,18 @@ class MusicListenerService : NotificationListenerService() {
             updateMusic()
         }
 
+        override fun onShuffleModeChanged(shuffleMode: Int) {
+            updateMusic()
+        }
+
+        override fun onRepeatModeChanged(repeatMode: Int) {
+            updateMusic()
+        }
+
         override fun onSessionDestroyed() {
+            activeController?.unregisterCallback(this)
             activeController = null
+            MusicRepository.setController(null)
             findMusicSession()
         }
     }
@@ -41,7 +55,7 @@ class MusicListenerService : NotificationListenerService() {
     private val progressUpdater = object : Runnable {
         override fun run() {
             updateMusic()
-            handler.postDelayed(this, 500)
+            handler.postDelayed(this, UPDATE_INTERVAL)
         }
     }
 
@@ -49,31 +63,43 @@ class MusicListenerService : NotificationListenerService() {
         super.onListenerConnected()
 
         sessionManager =
-            getSystemService(MEDIA_SESSION_SERVICE) as MediaSessionManager
+            getSystemService(MEDIA_SESSION_SERVICE)
+                as MediaSessionManager
 
         findMusicSession()
         handler.post(progressUpdater)
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        findMusicSession()
+        if (sbn?.packageName == TARGET_PACKAGE) {
+            findMusicSession()
+        }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-        findMusicSession()
+        if (sbn?.packageName == TARGET_PACKAGE) {
+            findMusicSession()
+        }
     }
 
     private fun findMusicSession() {
+
         try {
             val sessions = sessionManager.getActiveSessions(
-                ComponentName(this, MusicListenerService::class.java)
+                ComponentName(
+                    this,
+                    MusicListenerService::class.java
+                )
             )
 
             val controller = sessions.firstOrNull {
-                it.packageName == targetPackage
+                it.packageName == TARGET_PACKAGE
             }
 
-            if (controller?.sessionToken == activeController?.sessionToken) {
+            if (
+                controller?.sessionToken ==
+                activeController?.sessionToken
+            ) {
                 updateMusic()
                 return
             }
@@ -84,10 +110,15 @@ class MusicListenerService : NotificationListenerService() {
 
             MusicRepository.setController(controller)
 
-            activeController?.registerCallback(callback, handler)
+            controller?.registerCallback(callback, handler)
+
             updateMusic()
 
         } catch (e: SecurityException) {
+            activeController?.unregisterCallback(callback)
+            activeController = null
+
+            MusicRepository.setController(null)
             MusicRepository.update(MusicState())
         }
     }
@@ -103,58 +134,71 @@ class MusicListenerService : NotificationListenerService() {
         val playback = controller.playbackState
 
         val title =
-            metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
-                ?: metadata?.getString(
-                    MediaMetadata.METADATA_KEY_DISPLAY_TITLE
-                )
-                ?: "Không rõ tên bài hát"
+            metadata?.getString(
+                MediaMetadata.METADATA_KEY_TITLE
+            ) ?: metadata?.getString(
+                MediaMetadata.METADATA_KEY_DISPLAY_TITLE
+            ) ?: "Không rõ tên bài hát"
 
         val artist =
-            metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
-                ?: metadata?.getString(
-                    MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE
-                )
-                ?: "Không rõ nghệ sĩ"
+            metadata?.getString(
+                MediaMetadata.METADATA_KEY_ARTIST
+            ) ?: metadata?.getString(
+                MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE
+            ) ?: "Không rõ nghệ sĩ"
 
         val album =
-            metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM)
-                ?: ""
+            metadata?.getString(
+                MediaMetadata.METADATA_KEY_ALBUM
+            ) ?: ""
 
         val artwork =
-            metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-                ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
-                ?: metadata?.getBitmap(
-                    MediaMetadata.METADATA_KEY_DISPLAY_ICON
-                )
+            metadata?.getBitmap(
+                MediaMetadata.METADATA_KEY_ALBUM_ART
+            ) ?: metadata?.getBitmap(
+                MediaMetadata.METADATA_KEY_ART
+            ) ?: metadata?.getBitmap(
+                MediaMetadata.METADATA_KEY_DISPLAY_ICON
+            )
 
         val duration =
-            metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)
-                ?: 0L
+            metadata?.getLong(
+                MediaMetadata.METADATA_KEY_DURATION
+            ) ?: 0L
 
         val playing =
             playback?.state == PlaybackState.STATE_PLAYING
 
         var position = playback?.position ?: 0L
 
-        if (playing && playback != null) {
-            val elapsed = SystemClock.elapsedRealtime() -
+        if (
+            playing &&
+            playback != null &&
+            playback.lastPositionUpdateTime > 0L
+        ) {
+            val elapsed =
+                SystemClock.elapsedRealtime() -
                 playback.lastPositionUpdateTime
 
-            position += (elapsed * playback.playbackSpeed).toLong()
+            position += (
+                elapsed * playback.playbackSpeed
+            ).toLong()
         }
 
-        if (duration > 0L) {
-            position = position.coerceIn(0L, duration)
+        position = if (duration > 0L) {
+            position.coerceIn(0L, duration)
         } else {
-            position = position.coerceAtLeast(0L)
+            position.coerceAtLeast(0L)
         }
 
         val shuffle =
-            controller.shuffleMode == MediaSession.SHUFFLE_MODE_ALL
+            controller.shuffleMode ==
+            MediaSession.SHUFFLE_MODE_ALL
 
         val repeatMode = controller.repeatMode
 
-        val oldLyrics = MusicRepository.state.value.lyrics
+        val oldLyrics =
+            MusicRepository.state.value.lyrics
 
         MusicRepository.update(
             MusicState(
@@ -173,10 +217,25 @@ class MusicListenerService : NotificationListenerService() {
         )
     }
 
-    override fun onDestroy() {
+    override fun onListenerDisconnected() {
         handler.removeCallbacks(progressUpdater)
+
         activeController?.unregisterCallback(callback)
         activeController = null
+
+        MusicRepository.setController(null)
+
+        super.onListenerDisconnected()
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(progressUpdater)
+
+        activeController?.unregisterCallback(callback)
+        activeController = null
+
+        MusicRepository.setController(null)
+
         super.onDestroy()
     }
 }
