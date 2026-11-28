@@ -82,8 +82,9 @@ class MusicListenerService : NotificationListenerService() {
 
             activeController = controller
 
-            activeController?.registerCallback(callback, handler)
+            MusicRepository.setController(controller)
 
+            activeController?.registerCallback(callback, handler)
             updateMusic()
 
         } catch (e: SecurityException) {
