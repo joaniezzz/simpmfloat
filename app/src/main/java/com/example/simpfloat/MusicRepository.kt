@@ -2,14 +2,12 @@
 package com.example.simpfloat
 
 import android.media.session.MediaController
-import android.media.session.MediaSession
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 object MusicRepository {
 
     private val _state = MutableStateFlow(MusicState())
-
     val state = _state.asStateFlow()
 
     private var controller: MediaController? = null
@@ -44,34 +42,13 @@ object MusicRepository {
         controller?.transportControls?.seekTo(position)
     }
 
+    // Shuffle và Repeat tạm thời chưa được hỗ trợ
+    // bởi MediaController API đang sử dụng.
     fun toggleShuffle() {
-        val current = controller ?: return
-
-        val newMode = if (
-            current.shuffleMode == MediaSession.SHUFFLE_MODE_ALL
-        ) {
-            MediaSession.SHUFFLE_MODE_NONE
-        } else {
-            MediaSession.SHUFFLE_MODE_ALL
-        }
-
-        current.transportControls.setShuffleMode(newMode)
+        // Chờ tích hợp API phù hợp.
     }
 
     fun toggleRepeat() {
-        val current = controller ?: return
-
-        val newMode = when (current.repeatMode) {
-            MediaSession.REPEAT_MODE_NONE ->
-                MediaSession.REPEAT_MODE_ALL
-
-            MediaSession.REPEAT_MODE_ALL ->
-                MediaSession.REPEAT_MODE_ONE
-
-            else ->
-                MediaSession.REPEAT_MODE_NONE
-        }
-
-        current.transportControls.setRepeatMode(newMode)
+        // Chờ tích hợp API phù hợp.
     }
 }
